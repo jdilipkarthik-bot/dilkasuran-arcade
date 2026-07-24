@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no">
+<meta name="theme-color" content="#0a0318">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Dilkasuran">
+<link rel="manifest" href="manifest.json">
+<title>Dilkasuran Arcade</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{background:#000;width:100%;height:100%;overflow:hidden;touch-action:none}
+  body{display:flex;justify-content:center;align-items:center}
+  canvas{display:block;image-rendering:pixelated}
+</style>
+</head>
+<body>
+<canvas id="g"></canvas>
+<script>
+// ═══════════════════════════════════════════════════════
+//  DILKASURAN ARCADE — HTML5 Canvas Game
+//  Original code — Apache 2.0 compatible
+//  Mechanics: classic arcade (public domain pre-1978)
+// ═══════════════════════════════════════════════════════
+const VW=480,VH=800;
+const cv=document.getElementById('g');
+const cx=cv.getContext('2d');
+
+// ── Scale canvas to fit screen ──────────────────────────
+function resize(){
+  const s=Math.min(window.innerWidth/VW,window.innerHeight/VH);
+  cv.width=VW; cv.height=VH;
+  cv.style.width=VW*s+'px'; cv.style.height=VH*s+'px';
+}
+window.addEventListener('resize',resize); resize();
+
+// ── Game state ──────────────────────────────────────────
+let STATE='MENU'; // MENU|TIP|BREAKOUT|SNAKE|SHOOTER|WIN
+let totalScore=0, lives=3, currentLevel=1;
+let stateTime=0, prevTime=0;
+
+// ── Sustainability Tips ─────────────────────────────────
+const TIPS=[
+  {cat:'ENV',headline:'Every drop counts!',
+   body:'Fixing one leaky tap saves 20,000 L of water a year.\nSmall repairs — massive impact.'},
+  {cat:'SOC',headline:'Pay it forward!',
+   body:'Communities where people help strangers\nhave 30% lower stress rates.'},
+  {cat:'ENV',headline:'Unplug the vampires!',
+   body:'Standby devices use up to 10% of home electricity.\nPull the plug — save power and money.'},
+  {cat:'SOC',headline:'Buy local, support livelihoods!',
+   body:'Every ₹100 at a local shop keeps ₹68 circulating\nin your community.'},
+  {cat:'ENV',headline:'Plant trees, plant hope!',
+   body:'One mature tree absorbs ~22 kg of CO₂ per year.\nA neighbourhood grove cools the area by 2°C.'},
+  {cat:'SOC',headline:'Include, don\'t exclude!',
+   body:'Diverse teams solve problems 35% faster.\nInclusion isn\'t just fairness — it\'s a superpower.'},
+  {cat:'ENV',headline:'Refuse single-use plastics!',
+   body:'8 million tonnes of plastic enter our oceans yearly.\nOne reusable bag avoids 520 plastic bags.'},
+  {cat:'SOC',headline:'Mental health is community health!',
+   body:'1 in 4 people face a mental health challenge yearly.\nChecking in on a neighbour takes 2 minutes.'},
+];
+const LEVEL_TIPS=[null,TIPS[0],TIPS[1],TIPS[4]];
+let activeTip=null, tipNext=null;
+
+// ── Dilkasuran pixel-art renderer ──────────────────────
+function drawDilkasuran(x,y,scale=1){
+  const u=4*scale;
+  const s=stateTime;
+  const bob=Math.sin(s*3)*3*scale;
+  y+=bob;
+
+  const r=(col,bx,by,bw,bh)=>{
+    cx.fillStyle=col;
+    cx.fillRect(x+bx*u,y+by*u,bw*u,bh*u);
+  };
+  const tri=(col,x1,y1,x2,y2,x3,y3)=>{
+    cx.fillStyle=col;
+    cx.beginPath();cx.moveTo(x+x1*u,y+y1*u);
+    cx.lineTo(x+x2*u,y+y2*u);cx.lineTo(x+x3*u,y+y3*u);
+    cx.closePath();cx.fill();
+  };
+
+  // Legs
+  r('#8C3318',-7,0,5,10); r('#8C3318',2,0,5,10);
+  r('#3333A0',-7,8,5,2);  r('#3333A0',2,8,5,2);
+  // Torso
+  r('#3333A0',-9,10,18,20);
+  r('#6666CC',-8,28,16,2);
+  // Leaf emblem
+  tri('#1acc33',-4,24, 4,24, 0,14);
+  tri('#1acc33',-4,14, 4,14, 0,24);
+  r('#1acc33',-1,13,2,3);
+  // Arms
+  r('#A04428',-14,12,5,16); r('#A04428',9,12,5,16);
+  r('#8C3318',-14,10,5,5);  r('#8C3318',9,10,5,5);
+  // Neck
+  r('#8C3318',-3,30,6,5);
+  // Head
+  r('#8C3318',-8,35,16,16);
+  // Eyes
+  r('#FF4400',-6,46,4,3); r('#FF4400',2,46,4,3);
+  r('#fff',-5,47,2,2);    r('#fff',3,47,2,2);
+  // Eyebrows
+  r('#D4A000',-7,50,5,2); r('#D4A000',2,50,5,2);
+  // Mouth
+  r('#4d0d0d',-4,38,8,2);
+  r('#fff',-3,38,2,2);    r('#fff',1,38,2,2);
+  // Crown band
+  r('#D4A000',-9,51,18,3);
+  // Crown jewel
+  r('#1acc33',-2,54,4,5);
+  // Horns
+  r('#E6B200',-10,56,4,8); r('#E6B200',-12,60,3,6); r('#E6B200',-13,63,2,4);
+  r('#E6B200', 6,56,4,8);  r('#E6B200', 9,60,3,6);  r('#E6B200',11,63,2,4);
+}
+
+// ── Input handling ──────────────────────────────────────
+let touchX=VW/2, touchStartX=VW/2, touchStartY=VH/2;
+let touchDX=0, touchDY=0;
+let tapped=false;
+let scale=1;
+
+function getScale(){
+  return parseFloat(cv.style.width)/VW;
+}
+function canvasCoord(clientX){
+  return clientX/getScale();
+}
+
+cv.addEventListener('touchstart',e=>{
+  e.preventDefault();
+  const t=e.touches[0];
+  touchStartX=canvasCoord(t.clientX);
+  touchStartY=t.clientY/getScale();
+  touchX=touchStartX;
+  tapped=true;
+},{passive:false});
+
+cv.addEventListener('touchmove',e=>{
+  e.preventDefault();
+  const t=e.touches[0];
+  touchX=canvasCoord(t.clientX);
+  touchDX=touchX-touchStartX;
+  touchDY=t.clientY/getScale()-touchStartY;
+},{passive:false});
+
+cv.addEventListener('touchend',e=>{
+  e.preventDefault();
+},{passive:false});
+
+// Mouse fallback (desktop testing)
+cv.addEventListener('mousedown',e=>{
+  touchStartX=e.offsetX/getScale();
+  touchStartY=e.offsetY/getScale();
+  touchX=touchStartX; tapped=true;
+});
+cv.addEventListener('mousemove',e=>{
+  if(e.buttons){
+    touchX=e.offsetX/getScale();
+    touchDX=touchX-touchStartX;
+    touchDY=e.offsetY/getScale()-touchStartY;
+  }
+});
+
+// ── Drawing helpers ─────────────────────────────────────
+function clear(){
+  cx.clearRect(0,0,VW,VH);
+}
+function fillBg(r,g,b){
+  cx.fillStyle=`rgb(${r},${g},${b})`;
+  cx.fillRect(0,0,VW,VH);
+}
+function text(str,x,y,size,col,align='left'){
+  cx.font=`bold ${size}px monospace`;
+  cx.fillStyle=col;
+  cx.textAlign=align;
+  cx.fillText(str,x,y);
+  cx.textAlign='left';
+}
+function roundRect(x,y,w,h,r,col){
+  cx.fillStyle=col;
+  cx.beginPath();
+  cx.roundRect(x,y,w,h,r);
+  cx.fill();
+}
+
+// ══════════════════════════════════════════════════════
+//  SCREEN: MENU
+// ══════════════════════════════════════════════════════
+const stars=Array.from({length:60},()=>({
+  x:Math.random()*VW, y:Math.random()*VH,
+  r:Math.random()
+}));
+
+function renderMenu(dt){
+  // Gradient background
+  const grd=cx.createLinearGradient(0,0,0,VH);
+  grd.addColorStop(0,'#050118');
+  grd.addColorStop(1,'#0d0840');
+  cx.fillStyle=grd; cx.fillRect(0,0,VW,VH);
+
+  // Stars
+  stars.forEach(s=>{
+    const a=0.3+0.7*Math.abs(Math.sin(stateTime*2+s.r*10));
+    cx.fillStyle=`rgba(255,255,255,${a})`;
+    cx.fillRect(s.x,s.y,2,2);
+  });
+
+  // Moon
+  cx.fillStyle='#F5F5B0'; cx.beginPath();
+  cx.arc(380,130,40,0,Math.PI*2); cx.fill();
+  cx.fillStyle='#070130'; cx.beginPath();
+  cx.arc(395,118,38,0,Math.PI*2); cx.fill();
+
+  // Ground
+  cx.fillStyle='#1a5c1a'; cx.fillRect(0,VH-90,VW,90);
+  cx.fillStyle='#237a23'; cx.fillRect(0,VH-92,VW,4);
+
+  // Dilkasuran
+  drawDilkasuran(VW/2-40,VH-90-270,1.6);
+
+  // Title
+  cx.shadowColor='#FF6600'; cx.shadowBlur=20;
+  text('DILKASURAN',50,100,52,'#FF7700','left');
+  cx.shadowBlur=0;
+  text('A R C A D E',120,148,30,'#aaaaff','left');
+
+  // Subtitle
+  text('3 Worlds  •  Sustainability Quest',40,VH-160,17,'#66ff88');
+
+  // Pulsing prompt
+  const alpha=0.5+0.5*Math.sin(stateTime*3);
+  text('TAP  TO  BEGIN',VW/2,VH-100,26,`rgba(255,230,80,${alpha})`,'center');
+
+  if(tapped){ tapped=false; goToTip(1); }
+}
+
+// ══════════════════════════════════════════════════════
+//  SCREEN: SUSTAINABILITY TIP
+// ══════════════════════════════════════════════════════
+function goToTip(level){
+  activeTip=LEVEL_TIPS[level]||TIPS[Math.floor(Math.random()*TIPS.length)];
+  tipNext=level;
+  STATE='TIP'; stateTime=0;
+}
+
+function renderTip(dt){
+  const isEnv=activeTip.cat==='ENV';
+  const bg=isEnv?'#051a08':'#150520';
+  const accent=isEnv?'#1acc33':'#aa33ff';
+
+  cx.fillStyle=bg; cx.fillRect(0,0,VW,VH);
+
+  // Border
+  cx.strokeStyle=accent; cx.lineWidth=6;
+  cx.strokeRect(3,3,VW-6,VH-6);
+
+  // Level header
+  const names=['','BREAKOUT','SNAKE','SPACE SHOOTER','VICTORY'];
+  cx.shadowColor=accent; cx.shadowBlur=12;
+  text(tipNext<=3?`LEVEL ${tipNext} — ${names[tipNext]}`:'YOU WIN!',
+       30,70,28,'#FFD700');
+  cx.shadowBlur=0;
+
+  // Dilkasuran small
+  drawDilkasuran(60,VH-90-200,1.2);
+
+  // Speech bubble
+  roundRect(20,250,440,320,14,'#f0f0f0');
+  cx.fillStyle=accent;
+  cx.beginPath();
+  cx.moveTo(40,250); cx.lineTo(110,250); cx.lineTo(55,220);
+  cx.closePath(); cx.fill();
+
+  // Category badge
+  roundRect(30,258,440-20,36,6,accent);
+  text(isEnv?'♻  ENVIRONMENTAL TIP':'♦  SOCIAL TIP',42,284,17,'#fff');
+
+  // Headline
+  text(activeTip.headline,30,330,22,'#111111');
+
+  // Body (line-wrapped)
+  const lines=activeTip.body.split('\n');
+  lines.forEach((ln,i)=>{
+    text(ln,30,368+i*30,17,'#222222');
+  });
+
+  // Score
+  text('Score: '+totalScore,20,240,18,'#FFD700');
+
+  // Tap prompt
+  const alpha=0.5+0.5*Math.sin(stateTime*3);
+  text('TAP TO CONTINUE →',VW/2,VH-50,22,`rgba(${isEnv?'26,204,51':'170,51,255'},${alpha})`,'center');
+
+  if(tapped){
+    tapped=false;
+    switch(tipNext){
+      case 1: startBreakout(); break;
+      case 2: startSnake();    break;
+      case 3: startShooter();  break;
+      default: STATE='WIN';
+    }
+  }
+}
+
+// ══════════════════════════════════════════════════════
+//  LEVEL 1: BREAKOUT
+//  Dilkasuran smashes walls of Pollution
+// ══════════════════════════════════════════════════════
+const BO={};
+const BO_COLS=8, BO_ROWS=5;
+const BO_BW=52,BO_BH=22,BO_GAP=4;
+const BO_TOP=VH-130;
+const BO_PAD_W=80,BO_PAD_H=16,BO_PAD_Y=65;
+const BO_BALL_R=10,BO_SPEED=320;
+const BO_COLORS=['#8C8C99','#664d26','#2d5214','#cc7200','#e6db00'];
+const BO_LABELS=['Air','Water','Land','Noise','Light'];
+const BO_PTS=[50,40,30,20,10];
+
+function startBreakout(){
+  BO.padX=VW/2-BO_PAD_W/2;
+  BO.bricks=Array.from({length:BO_ROWS},()=>Array(BO_COLS).fill(true));
+  BO.left=BO_ROWS*BO_COLS;
+  const ang=(50+Math.random()*80)*Math.PI/180;
+  BO.bx=VW/2; BO.by=BO_PAD_Y+BO_PAD_H+BO_BALL_R+2;
+  BO.dx=Math.cos(ang)*BO_SPEED; BO.dy=Math.sin(ang)*BO_SPEED;
+  BO.launched=false; BO.won=false; BO.dead=false;
+  BO.score=0;
+  STATE='BREAKOUT'; stateTime=0;
+}
+
+function updateBreakout(dt){
+  if(!BO.launched||BO.won||BO.dead) return;
+  BO.bx+=BO.dx*dt; BO.by+=BO.dy*dt;
+
+  // Move paddle toward touch
+  const target=touchX-BO_PAD_W/2;
+  BO.padX+=(target-BO.padX)*0.25;
+  BO.padX=Math.max(0,Math.min(VW-BO_PAD_W,BO.padX));
+
+  // Wall bounces
+  if(BO.bx-BO_BALL_R<0){BO.bx=BO_BALL_R;BO.dx=Math.abs(BO.dx);}
+  if(BO.bx+BO_BALL_R>VW){BO.bx=VW-BO_BALL_R;BO.dx=-Math.abs(BO.dx);}
+  if(BO.by+BO_BALL_R>VH){BO.by=VH-BO_BALL_R;BO.dy=-Math.abs(BO.dy);}
+  if(BO.by-BO_BALL_R<0){BO.dead=true;return;}
+
+  // Paddle
+  if(BO.by-BO_BALL_R<=BO_PAD_Y+BO_PAD_H &&
+     BO.by+BO_BALL_R>=BO_PAD_Y &&
+     BO.bx>=BO.padX && BO.bx<=BO.padX+BO_PAD_W && BO.dy<0){
+    const frac=(BO.bx-BO.padX)/BO_PAD_W;
+    const ang=(150-frac*120)*Math.PI/180;
+    BO.dx=Math.cos(ang)*BO_SPEED;
+    BO.dy=Math.abs(Math.sin(ang)*BO_SPEED);
+  }
+
+  // Bricks
+  const sx=(VW-(BO_COLS*(BO_BW+BO_GAP)-BO_GAP))/2;
+  outer:for(let r=0;r<BO_ROWS;r++){
+    for(let c=0;c<BO_COLS;c++){
+      if(!BO.bricks[r][c]) continue;
+      const bx=sx+c*(BO_BW+BO_GAP), by=BO_TOP-r*(BO_BH+BO_GAP);
+      if(BO.bx+BO_BALL_R>bx&&BO.bx-BO_BALL_R<bx+BO_BW&&
+         BO.by+BO_BALL_R>by&&BO.by-BO_BALL_R<by+BO_BH){
+        BO.bricks[r][c]=false;
+        BO.score+=BO_PTS[r];
+        BO.left--;
+        BO.dy=-BO.dy;
+        if(BO.left===0)BO.won=true;
+        break outer;
+      }
+    }
+  }
+}
+
+function renderBreakout(dt){
+  updateBreakout(dt);
+  fillBg(10,10,30);
+
+  // Bricks
+  const sx=(VW-(BO_COLS*(BO_BW+BO_GAP)-BO_GAP))/2;
+  for(let r=0;r<BO_ROWS;r++){
+    for(let c=0;c<BO_COLS;c++){
+      if(!BO.bricks[r][c]) continue;
+      const bx=sx+c*(BO_BW+BO_GAP), by=BO_TOP-r*(BO_BH+BO_GAP);
+      roundRect(bx,by,BO_BW,BO_BH,4,BO_COLORS[r]);
+      cx.fillStyle='rgba(255,255,255,0.12)';
+      cx.fillRect(bx,by,BO_BW,4);
+      // label on first column only
+      if(c===0) text(BO_LABELS[r],bx+3,by+15,11,'rgba(255,255,255,0.7)');
+    }
+  }
+
+  // Paddle (Dilkasuran silhouette)
+  roundRect(BO.padX,BO_PAD_Y,BO_PAD_W,BO_PAD_H,6,'#8C3318');
+  // Horn nubs on paddle
+  cx.fillStyle='#E6B200';
+  cx.beginPath();cx.moveTo(BO.padX+10,BO_PAD_Y);
+  cx.lineTo(BO.padX+20,BO_PAD_Y);cx.lineTo(BO.padX+15,BO_PAD_Y-14);
+  cx.closePath();cx.fill();
+  cx.beginPath();cx.moveTo(BO.padX+BO_PAD_W-20,BO_PAD_Y);
+  cx.lineTo(BO.padX+BO_PAD_W-10,BO_PAD_Y);cx.lineTo(BO.padX+BO_PAD_W-15,BO_PAD_Y-14);
+  cx.closePath();cx.fill();
+
+  // Ball glow
+  const grd=cx.createRadialGradient(BO.bx,BO.by,2,BO.bx,BO.by,BO_BALL_R*1.8);
+  grd.addColorStop(0,'rgba(80,255,120,0.9)');
+  grd.addColorStop(1,'rgba(80,255,120,0)');
+  cx.fillStyle=grd; cx.beginPath();
+  cx.arc(BO.bx,BO.by,BO_BALL_R*1.8,0,Math.PI*2); cx.fill();
+  cx.fillStyle='#50ff78'; cx.beginPath();
+  cx.arc(BO.bx,BO.by,BO_BALL_R,0,Math.PI*2); cx.fill();
+
+  // HUD
+  cx.fillStyle='#111122'; cx.fillRect(0,0,VW,44);
+  text('LEVEL 1 — BREAKOUT',10,30,18,'#aaaaff');
+  text('Score:'+(totalScore+BO.score),VW-170,30,18,'#FFD700');
+  text('♥'.repeat(lives),VW/2-30,30,18,'#ff4444');
+
+  if(!BO.launched){
+    text('DRAG PADDLE — TAP TO LAUNCH',VW/2,VH/2,20,'#FFD700','center');
+    if(tapped){tapped=false;BO.launched=true;}
+  }
+  if(BO.dead){
+    cx.fillStyle='rgba(0,0,0,0.6)';cx.fillRect(0,0,VW,VH);
+    text('MISSED!',VW/2,VH/2-20,52,'#ff3333','center');
+    text('Tap to retry',VW/2,VH/2+50,26,'#fff','center');
+    if(tapped){tapped=false;lives--;if(lives<=0){STATE='MENU';}else startBreakout();}
+  }
+  if(BO.won){
+    cx.fillStyle='rgba(0,0,0,0.6)';cx.fillRect(0,0,VW,VH);
+    cx.shadowColor='#1acc33';cx.shadowBlur=20;
+    text('POLLUTION SMASHED!',VW/2,VH/2-20,30,'#1acc33','center');
+    cx.shadowBlur=0;
+    text('+'+BO.score+' pts — Tap to continue',VW/2,VH/2+40,22,'#fff','center');
+    if(tapped){tapped=false;totalScore+=BO.score;currentLevel=2;goToTip(2);}
+  }
+}
+
+// ══════════════════════════════════════════════════════
+//  LEVEL 2: SNAKE
+//  Dilkasuran collects sustainability symbols
+// ══════════════════════════════════════════════════════
+const SN={};
+const SN_CELL=32, SN_COLS=Math.floor(VW/SN_CELL), SN_ROWS=Math.floor((VH-100)/SN_CELL);
+const SN_STEP=0.18, SN_WIN=10;
+const SN_FOOD_COLORS=['#1acc33','#33aaff','#FFD700'];
+const SN_FOOD_PTS=[10,15,20];
+
+function startSnake(){
+  const sc=Math.floor(SN_COLS/2), sr=Math.floor(SN_ROWS/2);
+  SN.body=[[sc,sr],[sc+1,sr],[sc+2,sr]];
+  SN.dir=[1,0]; SN.nextDir=[1,0];
+  SN.timer=0; SN.dead=false; SN.won=false;
+  SN.score=0; SN.collected=0;
+  SN.swipeStartX=0; SN.swipeStartY=0;
+  spawnSnakeFood();
+  STATE='SNAKE'; stateTime=0;
+}
+
+function spawnSnakeFood(){
+  let fc,fr;
+  do{fc=Math.floor(Math.random()*SN_COLS);fr=Math.floor(Math.random()*SN_ROWS);}
+  while(SN.body.some(s=>s[0]===fc&&s[1]===fr));
+  SN.food=[fc,fr];
+  const r=Math.random();
+  SN.foodType=r<0.6?0:r<0.9?1:2;
+}
+
+function updateSnake(dt){
+  if(SN.dead||SN.won) return;
+  SN.timer+=dt;
+  if(SN.timer<SN_STEP) return;
+  SN.timer-=SN_STEP;
+  SN.dir=[...SN.nextDir];
+  const head=SN.body[0];
+  const nc=(head[0]+SN.dir[0]+SN_COLS)%SN_COLS;
+  const nr=(head[1]+SN.dir[1]+SN_ROWS)%SN_ROWS;
+  if(SN.body.some(s=>s[0]===nc&&s[1]===nr)){SN.dead=true;return;}
+  SN.body.unshift([nc,nr]);
+  if(nc===SN.food[0]&&nr===SN.food[1]){
+    SN.score+=SN_FOOD_PTS[SN.foodType];
+    SN.collected++;
+    if(SN.collected>=SN_WIN){SN.won=true;return;}
+    spawnSnakeFood();
+  } else SN.body.pop();
+}
+
+// Swipe detection
+let snSwipeX=0,snSwipeY=0,snSwiping=false;
+cv.addEventListener('touchstart',e=>{
+  snSwipeX=e.touches[0].clientX/getScale();
+  snSwipeY=e.touches[0].clientY/getScale();
+  snSwiping=true;
+},{passive:false});
+cv.addEventListener('touchend',e=>{
+  if(!snSwiping||STATE!=='SNAKE') return;
+  const dx=e.changedTouches[0].clientX/getScale()-snSwipeX;
+  const dy=e.changedTouches[0].clientY/getScale()-snSwipeY;
+  if(Math.abs(dx)>Math.abs(dy)){
+    if(dx>15&&SN.dir[0]!=-1) SN.nextDir=[1,0];
+    if(dx<-15&&SN.dir[0]!=1)  SN.nextDir=[-1,0];
+  } else {
+    if(dy>15&&SN.dir[1]!=-1) SN.nextDir=[0,1];
+    if(dy<-15&&SN.dir[1]!=1)  SN.nextDir=[0,-1];
+  }
+  snSwiping=false;
+},{passive:false});
+
+function renderSnake(dt){
+  updateSnake(dt);
+  fillBg(12,12,28);
+
+  const OFFY=60;
+
+  // Grid
+  for(let c=0;c<SN_COLS;c++) for(let r=0;r<SN_ROWS;r++){
+    cx.fillStyle=(c+r)%2===0?'rgba(255,255,255,0.03)':'rgba(255,255,255,0.06)';
+    cx.fillRect(c*SN_CELL,OFFY+r*SN_CELL,SN_CELL-1,SN_CELL-1);
+  }
+
+  // Snake body
+  SN.body.forEach(([c,r],i)=>{
+    const lit=1-i/SN.body.length*0.7;
+    if(i===0){
+      // Head
+      cx.fillStyle='#8C3318';
+      cx.fillRect(c*SN_CELL+1,OFFY+r*SN_CELL+1,SN_CELL-2,SN_CELL-2);
+      // Eyes
+      cx.fillStyle='#FF4400';
+      cx.fillRect(c*SN_CELL+5,OFFY+r*SN_CELL+8,6,6);
+      cx.fillRect(c*SN_CELL+20,OFFY+r*SN_CELL+8,6,6);
+      // Horns
+      cx.fillStyle='#E6B200';
+      cx.beginPath();cx.moveTo(c*SN_CELL+8,OFFY+r*SN_CELL);
+      cx.lineTo(c*SN_CELL+14,OFFY+r*SN_CELL);cx.lineTo(c*SN_CELL+11,OFFY+r*SN_CELL-9);
+      cx.closePath();cx.fill();
+      cx.beginPath();cx.moveTo(c*SN_CELL+18,OFFY+r*SN_CELL);
+      cx.lineTo(c*SN_CELL+24,OFFY+r*SN_CELL);cx.lineTo(c*SN_CELL+21,OFFY+r*SN_CELL-9);
+      cx.closePath();cx.fill();
+    } else {
+      cx.fillStyle=`rgba(${Math.round(80*lit)},${Math.round(50*lit)},${Math.round(180*lit)},1)`;
+      cx.fillRect(c*SN_CELL+2,OFFY+r*SN_CELL+2,SN_CELL-4,SN_CELL-4);
+    }
+  });
+
+  // Food
+  const [fc,fr]=SN.food;
+  const fx=fc*SN_CELL+SN_CELL/2, fy=OFFY+fr*SN_CELL+SN_CELL/2;
+  const fc2=SN_FOOD_COLORS[SN.foodType];
+  const pulse=0.8+0.2*Math.sin(stateTime*6);
+  // Glow
+  const grd=cx.createRadialGradient(fx,fy,2,fx,fy,18);
+  grd.addColorStop(0,fc2); grd.addColorStop(1,'transparent');
+  cx.globalAlpha=0.35; cx.fillStyle=grd;
+  cx.beginPath();cx.arc(fx,fy,18,0,Math.PI*2);cx.fill();
+  cx.globalAlpha=1;
+
+  cx.fillStyle=fc2;
+  if(SN.foodType===0){// Leaf
+    cx.beginPath();cx.moveTo(fx,fy-12);cx.lineTo(fx-10,fy);cx.lineTo(fx,fy+12);cx.lineTo(fx+10,fy);cx.closePath();cx.fill();
+  } else if(SN.foodType===1){// Drop
+    cx.beginPath();cx.arc(fx,fy+2,8,0,Math.PI*2);cx.fill();
+    cx.beginPath();cx.moveTo(fx-8,fy+2);cx.lineTo(fx+8,fy+2);cx.lineTo(fx,fy-14);cx.closePath();cx.fill();
+  } else {// Sun
+    cx.beginPath();cx.arc(fx,fy,8*pulse,0,Math.PI*2);cx.fill();
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI/4;
+      cx.strokeStyle=fc2;cx.lineWidth=2;cx.beginPath();
+      cx.moveTo(fx+Math.cos(a)*11,fy+Math.sin(a)*11);
+      cx.lineTo(fx+Math.cos(a)*18,fy+Math.sin(a)*18);cx.stroke();
+    }
+  }
+
+  // Progress bar
+  cx.fillStyle='#111122';cx.fillRect(0,0,VW,52);
+  cx.fillStyle='#333355';cx.fillRect(10,18,VW-20,16);
+  cx.fillStyle='#1acc33';cx.fillRect(10,18,(VW-20)*(SN.collected/SN_WIN),16);
+  text(`LEVEL 2 — SNAKE  ${SN.collected}/${SN_WIN}`,10,15,15,'#aaaaff');
+  text('Score:'+(totalScore+SN.score),VW-170,15,15,'#FFD700');
+
+  const hints=['Collect the LEAF! +10','Collect the WATER DROP! +15','Collect the SUN! +20'];
+  text(hints[SN.foodType],10,VH-10,15,SN_FOOD_COLORS[SN.foodType]);
+
+  if(SN.dead){
+    cx.fillStyle='rgba(0,0,0,0.65)';cx.fillRect(0,0,VW,VH);
+    text('CRASHED!',VW/2,VH/2-20,52,'#ff3333','center');
+    text('Tap to retry',VW/2,VH/2+50,26,'#fff','center');
+    if(tapped){tapped=false;lives--;if(lives<=0)STATE='MENU';else startSnake();}
+  }
+  if(SN.won){
+    cx.fillStyle='rgba(0,0,0,0.65)';cx.fillRect(0,0,VW,VH);
+    cx.shadowColor='#1acc33';cx.shadowBlur=20;
+    text('BOUNTIFUL!',VW/2,VH/2-20,46,'#1acc33','center');
+    cx.shadowBlur=0;
+    text('+'+SN.score+' pts — Tap to continue',VW/2,VH/2+40,22,'#fff','center');
+    if(tapped){tapped=false;totalScore+=SN.score;currentLevel=3;goToTip(3);}
+  }
+}
+
+// ══════════════════════════════════════════════════════
+//  LEVEL 3: SPACE SHOOTER
+//  Dilkasuran battles Climate Villains
+// ══════════════════════════════════════════════════════
+const SH={};
+const SH_W=44,SH_H=52,SH_SPEED=260;
+const SH_BSPEED=500,SH_FIRERATE=0.28;
+const SH_WIN=20;
+const SH_ECOLS=['#D92020','#7a4510','#8a1acc'];
+const SH_EPTS=[10,15,20];
+const SH_ELABELS=['Carbon','Deforest','Plastic'];
+
+function startShooter(){
+  SH.sx=VW/2-SH_W/2; SH.sy=90;
+  SH.targetX=SH.sx;
+  SH.bullets=[]; SH.enemies=[];
+  SH.fireT=0; SH.spawnT=0;
+  SH.kills=0; SH.score=0;
+  SH.dead=false; SH.won=false;
+  SH.stars=Array.from({length:80},()=>({
+    x:Math.random()*VW,y:Math.random()*VH,
+    spd:30+Math.random()*100
+  }));
+  STATE='SHOOTER'; stateTime=0;
+}
+
+cv.addEventListener('touchmove',e=>{
+  if(STATE==='SHOOTER'){
+    SH.targetX=e.touches[0].clientX/getScale()-SH_W/2;
+  }
+},{passive:false});
+cv.addEventListener('mousemove',e=>{
+  if(STATE==='SHOOTER'&&e.buttons){
+    SH.targetX=e.offsetX/getScale()-SH_W/2;
+  }
+});
+
+function updateShooter(dt){
+  if(SH.dead||SH.won) return;
+
+  // Move ship
+  const diff=SH.targetX-SH.sx;
+  if(Math.abs(diff)>2) SH.sx+=Math.sign(diff)*SH_SPEED*dt;
+  SH.sx=Math.max(0,Math.min(VW-SH_W,SH.sx));
+
+  // Auto-fire
+  SH.fireT+=dt;
+  if(SH.fireT>=SH_FIRERATE){SH.fireT=0;SH.bullets.push({x:SH.sx+SH_W/2,y:SH.sy+SH_H,fr:true});}
+
+  // Spawn enemies (speed up as kills increase)
+  SH.spawnT+=dt;
+  const spawnRate=Math.max(0.5,1.2-SH.kills*0.03);
+  if(SH.spawnT>=spawnRate){
+    SH.spawnT=0;
+    const t=Math.floor(Math.random()*3);
+    SH.enemies.push({x:30+Math.random()*(VW-60),y:VH+20,t,hp:t===1?2:1,
+      dx:t===2?80:0, dy:t===0?-130:-75, zt:0});
+  }
+
+  // Move bullets
+  SH.bullets=SH.bullets.filter(b=>{
+    b.y+=(b.fr?SH_BSPEED:-SH_BSPEED)*dt;
+    return b.y>-10&&b.y<VH+10;
+  });
+
+  // Move enemies & check hits
+  SH.enemies=SH.enemies.filter(e=>{
+    e.zt+=dt;
+    if(e.t===2) e.dx=80*Math.sin(e.zt*2);
+    e.x+=e.dx*dt; e.y+=e.dy*dt;
+    if(e.y<-30) return false;
+
+    // Enemy shoots back (deforesters)
+    if(e.t===1&&Math.random()<0.005) SH.bullets.push({x:e.x,y:e.y-20,fr:false});
+
+    // Player bullet hits enemy
+    SH.bullets.forEach((b,bi)=>{
+      if(b.fr&&Math.abs(b.x-e.x)<26&&Math.abs(b.y-e.y)<24){
+        e.hp--;SH.bullets[bi]=null;
+        if(e.hp<=0){SH.score+=SH_EPTS[e.t];SH.kills++;e._dead=true;
+          if(SH.kills>=SH_WIN){SH.won=true;}}
+      }
+    });
+    SH.bullets=SH.bullets.filter(Boolean);
+
+    // Enemy or enemy bullet hits player
+    if(Math.abs(e.x-(SH.sx+SH_W/2))<SH_W/2&&Math.abs(e.y-(SH.sy+SH_H/2))<SH_H/2){SH.dead=true;}
+    SH.bullets.forEach(b=>{
+      if(!b.fr&&Math.abs(b.x-(SH.sx+SH_W/2))<18&&b.y<SH.sy+SH_H&&b.y>SH.sy){SH.dead=true;}
+    });
+
+    return !e._dead;
+  });
+
+  // Scroll stars
+  SH.stars.forEach(s=>{s.y-=s.spd*dt;if(s.y<0){s.y=VH;s.x=Math.random()*VW;}});
+}
+
+function renderShooter(dt){
+  updateShooter(dt);
+  fillBg(5,5,20);
+
+  // Stars
+  SH.stars.forEach(s=>{
+    cx.fillStyle='rgba(255,255,255,0.8)';
+    cx.fillRect(s.x,s.y,s.spd>80?3:2,s.spd>80?3:2);
+  });
+
+  // Enemies
+  SH.enemies.forEach(e=>{
+    const col=SH_ECOLS[e.t];
+    roundRect(e.x-22,e.y-20,44,40,8,col);
+    // Eyes
+    cx.fillStyle='#FFD700';
+    cx.beginPath();cx.arc(e.x-9,e.y+5,5,0,Math.PI*2);cx.fill();
+    cx.beginPath();cx.arc(e.x+9,e.y+5,5,0,Math.PI*2);cx.fill();
+    // Wings
+    cx.fillStyle=col;
+    cx.globalAlpha=0.6;
+    cx.beginPath();cx.moveTo(e.x-22,e.y-20);cx.lineTo(e.x-38,e.y-8);cx.lineTo(e.x-22,e.y+12);cx.closePath();cx.fill();
+    cx.beginPath();cx.moveTo(e.x+22,e.y-20);cx.lineTo(e.x+38,e.y-8);cx.lineTo(e.x+22,e.y+12);cx.closePath();cx.fill();
+    cx.globalAlpha=1;
+    // HP dots
+    if(e.hp===2){
+      cx.fillStyle='#fff';cx.fillRect(e.x-10,e.y-17,8,4);cx.fillRect(e.x+2,e.y-17,8,4);
+    }
+    // Label
+    text(SH_ELABELS[e.t],e.x,e.y-26,11,col,'center');
+  });
+
+  // Bullets
+  SH.bullets.forEach(b=>{
+    if(b.fr){
+      const g=cx.createLinearGradient(b.x,b.y,b.x,b.y-20);
+      g.addColorStop(0,'#50ff78');g.addColorStop(1,'rgba(80,255,120,0)');
+      cx.fillStyle=g;cx.fillRect(b.x-3,b.y-18,6,18);
+    } else {
+      cx.fillStyle='#ff4422';cx.beginPath();cx.arc(b.x,b.y,5,0,Math.PI*2);cx.fill();
+    }
+  });
+
+  // Player ship (Dilkasuran)
+  const sx=SH.sx, sy=SH.sy;
+  cx.fillStyle='#8C3318';
+  cx.beginPath();cx.moveTo(sx+SH_W/2,sy+SH_H);cx.lineTo(sx,sy);cx.lineTo(sx+SH_W,sy);cx.closePath();cx.fill();
+  // Engine
+  const ep=0.7+0.3*Math.sin(stateTime*20);
+  cx.fillStyle=`rgba(50,180,255,${ep})`;
+  cx.beginPath();cx.moveTo(sx+SH_W/2-12,sy);cx.lineTo(sx+SH_W/2+12,sy);cx.lineTo(sx+SH_W/2,sy-18);cx.closePath();cx.fill();
+  // Horn accents
+  cx.fillStyle='#E6B200';
+  cx.beginPath();cx.moveTo(sx,sy);cx.lineTo(sx-14,sy+8);cx.lineTo(sx+8,sy+22);cx.closePath();cx.fill();
+  cx.beginPath();cx.moveTo(sx+SH_W,sy);cx.lineTo(sx+SH_W+14,sy+8);cx.lineTo(sx+SH_W-8,sy+22);cx.closePath();cx.fill();
+  // Leaf emblem
+  cx.fillStyle='#1acc33';cx.beginPath();cx.arc(sx+SH_W/2,sy+SH_H/2-4,8,0,Math.PI*2);cx.fill();
+
+  // HUD
+  cx.fillStyle='#0a0a1a';cx.fillRect(0,VH-44,VW,44);
+  cx.fillStyle='#333355';cx.fillRect(10,VH-30,VW-20,14);
+  cx.fillStyle='#FF6600';cx.fillRect(10,VH-30,(VW-20)*(SH.kills/SH_WIN),14);
+  text(`LEVEL 3 — SHOOTER  ${SH.kills}/${SH_WIN}`,10,VH-32,15,'#aaaaff');
+  text('Score:'+(totalScore+SH.score),VW-170,VH-32,15,'#FFD700');
+  text('♥'.repeat(lives),VW/2-20,VH-32,15,'#ff4444');
+
+  if(SH.dead){
+    cx.fillStyle='rgba(0,0,0,0.65)';cx.fillRect(0,0,VW,VH);
+    text('HIT!',VW/2,VH/2-20,64,'#ff3333','center');
+    text('Tap to retry',VW/2,VH/2+50,26,'#fff','center');
+    if(tapped){tapped=false;lives--;if(lives<=0)STATE='MENU';else startShooter();}
+  }
+  if(SH.won){
+    cx.fillStyle='rgba(0,0,0,0.65)';cx.fillRect(0,0,VW,VH);
+    cx.shadowColor='#1acc33';cx.shadowBlur=30;
+    text('VICTORY!',VW/2,VH/2-40,58,'#1acc33','center');
+    cx.shadowBlur=0;
+    text('Final Score: '+(totalScore+SH.score),VW/2,VH/2+20,26,'#FFD700','center');
+    text('Dilkasuran saved the world!',VW/2,VH/2+60,20,'#aaaaff','center');
+    text('Tap for final message →',VW/2,VH/2+110,18,'#fff','center');
+    if(tapped){tapped=false;totalScore+=SH.score;goToTip(4);}
+  }
+}
+
+// ══════════════════════════════════════════════════════
+//  SCREEN: WIN
+// ══════════════════════════════════════════════════════
+function renderWin(dt){
+  fillBg(5,20,5);
+  cx.shadowColor='#1acc33';cx.shadowBlur=30;
+  text('DILKASURAN WINS!',VW/2,200,34,'#1acc33','center');
+  cx.shadowBlur=0;
+  text('Final Score: '+totalScore,VW/2,270,28,'#FFD700','center');
+
+  drawDilkasuran(VW/2-40,300,1.4);
+
+  text('"Remember: every small action',40,580,18,'#aaffaa');
+  text('for sustainability matters.',40,608,18,'#aaffaa');
+  text('Be like Dilkasuran —',40,636,18,'#aaffaa');
+  text('a warrior for the Earth!"',40,664,18,'#FFD700');
+
+  const alpha=0.5+0.5*Math.sin(stateTime*2);
+  text('Tap to play again',VW/2,750,22,`rgba(255,255,100,${alpha})`,'center');
+  if(tapped){
+    tapped=false;totalScore=0;lives=3;currentLevel=1;
+    STATE='MENU';stateTime=0;
+  }
+}
+
+// ══════════════════════════════════════════════════════
+//  MAIN LOOP
+// ══════════════════════════════════════════════════════
+function loop(ts){
+  const dt=Math.min((ts-prevTime)/1000,0.05);
+  prevTime=ts; stateTime+=dt;
+  clear();
+  switch(STATE){
+    case 'MENU':    renderMenu(dt);     break;
+    case 'TIP':     renderTip(dt);      break;
+    case 'BREAKOUT':renderBreakout(dt); break;
+    case 'SNAKE':   renderSnake(dt);    break;
+    case 'SHOOTER': renderShooter(dt);  break;
+    case 'WIN':     renderWin(dt);      break;
+  }
+  tapped=false;
+  requestAnimationFrame(loop);
+}
+
+// Register service worker for PWA offline support
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+
+requestAnimationFrame(ts=>{prevTime=ts;requestAnimationFrame(loop);});
+</script>
+</body>
+</html>

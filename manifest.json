@@ -1,0 +1,17 @@
+{
+  "name": "Dilkasuran Arcade",
+  "short_name": "Dilkasuran",
+  "description": "Dilkasuran the Asuran battles pollution through 3 arcade worlds while sharing sustainability wisdom.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0a0318",
+  "theme_color": "#0a0318",
+  "categories": ["games", "entertainment", "education"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ],
+  "screenshots": [],
+  "lang": "en"
+}
